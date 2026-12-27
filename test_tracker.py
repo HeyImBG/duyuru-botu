@@ -77,21 +77,29 @@ class ContentTest(unittest.TestCase):
         self.assertIn(URL, saved[tracker.CONTENT_KEY])
 
 
-class StaffFilterTest(unittest.TestCase):
+class UnrelatedFilterTest(unittest.TestCase):
     def test_staff_titles_are_skipped(self):
         for title in ("Öğretim Üyesi Alım İlanı (25.12.2026)", "Öğreti\u0307m Elemanı Alım İlanı Ön Değerlendi\u0307rme Sonuçları",
                       "ÖĞRETİM ÜYESİ ALIM İLANI", "Öğretim Elemanı Atamalarına İlişkin İstenilen Belgeler",
                       "Sözleşmeli Personel Alım İlanı", "2026 Yılı Bilimsel Araştırma Proje Çağrısı"):
-            self.assertTrue(tracker.is_staff_only(title), title)
+            self.assertTrue(tracker.is_unrelated(title), title)
+
+    def test_graduate_titles_are_skipped(self):
+        for title in ("2026-2027 Bahar Dönemi Lisansüstü Başvurusu", "Lisansüstü Giriş Sınavı (Mülakat Sınavı) Hakkı Kazananlar",
+                      "2024-2025 Bahar Dönemi Lisansüstü Öğrenci Başvuruları", "Doktora Sonrası Araştırmacı Çağrısı"):
+            self.assertTrue(tracker.is_unrelated(title), title)
+        for title in ("TÜBİTAK 3501 Projesi Kapsamında Yüksek Lisans Bursiyeri Alımı", "TÜBİTAK 3501 Kari\u0307yer Bursi\u0307yer Alım İlanı",
+                      "Lisans ve Lisansüstü Kayıt Yenileme", "Lisans Af Yatay Geçiş Duyurusu"):
+            self.assertFalse(tracker.is_unrelated(title), title)
 
     def test_student_titles_are_sent(self):
         for title in ("GTÜ Erasmus Yabancı Dil Sınavı", "2026 - 2027 Burs Duyurusu", "2026 Yılı İŞKUR Gençlik Programı Sonuçları",
                       "12 Ocak 2026 Tarihli Sınavların Ertelenmesi Hakkında", "Öğretim Elemanı Değerlendirme Anketi",
                       "Kısmi Zamanlı Öğrenci Personel Alımı", "TÜBİTAK 2209-A ve 2209-B Başvuru Sonuçları Açıklandı"):
-            self.assertFalse(tracker.is_staff_only(title), title)
+            self.assertFalse(tracker.is_unrelated(title), title)
 
     def test_skipped_title_is_not_sent_but_remembered(self):
-        genel = next(p for p in tracker.PAGES if p.get("skip_staff"))
+        genel = next(p for p in tracker.PAGES if p.get("skip_unrelated"))
         items = [{"title": "Öğretim Üyesi Alım İlanı", "url": URL + "a"}, {"title": "Burs Duyurusu", "url": URL + "b"}]
         with tempfile.TemporaryDirectory() as d:
             data = os.path.join(d, "seen.json")

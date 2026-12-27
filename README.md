@@ -16,7 +16,7 @@ Bu sistem şu anda GTÜ bünyesindeki 3 farklı duyuru sayfasını takip edip ki
 
 - 📬 **Kişiye Özel Bildirim:** Herkes sadece kendisini ilgilendiren duyuruların e-postasını alır.
 - ✏️ **Güncelleme Takibi:** Sınav ve ders programı duyuruları aynı bağlantıda değişirse (örneğin sınav yeri) eski ve yeni satırlarıyla bildirilir. Bir sayfada açmak için `PAGES` içine `"watch_content": True` ekleyin.
-- 🔇 **Personel Filtresi:** Genel Duyurular'daki öğretim üyesi alımı, atama, akademik teşvik gibi personel duyuruları bildirilmez (`"skip_staff": True`). Kelimeler `tracker.py` içindeki `STAFF_TITLE` satırındadır.
+- 🔇 **İlgisiz Duyuru Filtresi:** Genel Duyurular'daki personel (öğretim üyesi alımı, atama, akademik teşvik ...) ve lisansüstü duyuruları bildirilmez (`"skip_unrelated": True`). Bursiyer ilanları gönderilir. Kelimeler `tracker.py` içindeki `STAFF_TITLE` ve `GRADUATE_WORD` satırlarındadır.
 - 📱 **Mobil Uyumlu Şık E-postalar:** Doğrudan duyuruya yönlendiren buton ve etiket içeren modern HTML tasarımı.
 - 🛡 **Anti-Spam Koruması:** Yeni bir sayfa veya kullanıcı eklendiğinde geçmişteki yüzlerce eski duyuru maile boca edilmez; sadece sistemin başladığını bildiren tek bir hoş geldiniz maili gönderilir, ardından yalnızca **yeni** duyurular iletilir.
 - ⏱ **7/24 Kesintisiz Takip:** `cron-job.org` + `GitHub Actions` altyapısıyla bilgisayarınız kapalıyken bile arka planda tıkır tıkır çalışır.

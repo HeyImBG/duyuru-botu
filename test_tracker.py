@@ -47,6 +47,10 @@ class ContentTest(unittest.TestCase):
         self.assertNotIn("SGM 103", text)
         self.check(page("Amfi 2", "v4"), known)[1].assert_not_called()
 
+    def test_link_inside_a_table_counts(self):
+        text = '<div class="rich-text-content"><table><tr><td><a href="/fileman/v2.pdf">Program</a></td></tr></table></div>'
+        self.assertEqual(tracker.extract_content(text), ["Program", "https://www.gtu.edu.tr/fileman/v2.pdf"])
+
     def test_error_or_empty_page_keeps_old_content(self):
         known, _ = self.check(page("Lab 2"), {})
         for reply in (tracker.requests.ConnectionError("yok"), "<html></html>"):

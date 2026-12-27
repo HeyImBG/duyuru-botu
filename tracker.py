@@ -163,6 +163,8 @@ def extract_content(page_html: str) -> List[str]:
     def clean(node) -> str:
         return " ".join(node.get_text(" ", strip=True).split())
 
+    # Dosya olarak yüklenen programlar: bağlantı değişirse bu da bir güncellemedir
+    links = [urljoin(BASE_URL, a["href"]) for a in box.find_all("a", href=True)]
     lines = []
     for row in box.find_all("tr"):
         cells = [clean(cell) for cell in row.find_all(["td", "th"])]
@@ -170,8 +172,7 @@ def extract_content(page_html: str) -> List[str]:
     for table in box.find_all("table"):
         table.decompose()
     lines += [clean(p) for p in box.find_all(["p", "li", "h1", "h2", "h3", "h4"])] or [clean(box)]
-    # Dosya olarak yüklenen programlar: bağlantı değişirse bu da bir güncellemedir
-    lines += [urljoin(BASE_URL, a["href"]) for a in box.find_all("a", href=True)]
+    lines += links
     return [line for line in lines if line]
 
 

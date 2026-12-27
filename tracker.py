@@ -6,6 +6,7 @@ duyurularını takip eder, yeni duyuru tespit ettiğinde ilgili kişilerin e-pos
 bildirim gönderir.
 """
 
+import difflib
 import html
 import json
 import logging
@@ -47,6 +48,7 @@ PAGES = [
         "url": "https://www.gtu.edu.tr/kategori/4302/0/display.aspx",
         "recipients": [],  # Teams kanalına bildirim gidiyor, e-posta alıcısı yok
         "send_to_teams": True,
+        "watch_content": True,  # sınav ve ders programları aynı bağlantıda güncelleniyor
     },
     {
         "name": "GTÜ Şehir ve Bölge Planlama",
@@ -55,6 +57,11 @@ PAGES = [
         "send_to_teams": False,
     },
 ]
+
+# İçeriği de izlenecek duyurular ("watch_content" açık sayfalarda, en yeni WATCH_LIMIT tanesi)
+WATCH_TITLE = re.compile(r"sınav|program|derslik", re.IGNORECASE)
+WATCH_LIMIT = 4
+CONTENT_KEY = "_icerik"  # seen_announcements.json içinde: duyuru adresi -> son görülen satırlar
 
 BASE_URL = "https://www.gtu.edu.tr"
 DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seen_announcements.json")
@@ -145,6 +152,71 @@ def fetch_announcements(page_url: str) -> List[Dict[str, str]]:
 
     logger.info(f"{page_url} adresinde {len(announcements)} adet duyuru bulundu.")
     return announcements
+
+
+def extract_content(page_html: str) -> List[str]:
+    """Duyuru metnini satır satır döndürür; tablo satırları tek satır olur (ders | tarih | yer)."""
+    box = BeautifulSoup(page_html, "html.parser").select_one("div.rich-text-content")
+    if box is None:
+        return []
+
+    def clean(node) -> str:
+        return " ".join(node.get_text(" ", strip=True).split())
+
+    lines = []
+    for row in box.find_all("tr"):
+        cells = [clean(cell) for cell in row.find_all(["td", "th"])]
+        lines.append(" | ".join(cell for cell in cells if cell))
+    for table in box.find_all("table"):
+        table.decompose()
+    lines += [clean(p) for p in box.find_all(["p", "li", "h1", "h2", "h3", "h4"])] or [clean(box)]
+    # Dosya olarak yüklenen programlar: bağlantı değişirse bu da bir güncellemedir
+    lines += [urljoin(BASE_URL, a["href"]) for a in box.find_all("a", href=True)]
+    return [line for line in lines if line]
+
+
+def describe_changes(old: List[str], new: List[str], limit: int = 8) -> List[str]:
+    """İki sürüm arasındaki farkı okunur satırlara çevirir."""
+    changes = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if op != "equal":
+            changes += [f"Eski: {line}" for line in old[i1:i2]] + [f"Yeni: {line}" for line in new[j1:j2]]
+    if len(changes) > limit:
+        changes = changes[:limit] + [f"… ve {len(changes) - limit} satır daha"]
+    return changes
+
+
+def check_content(page: Dict, items: List[Dict[str, str]], known: Dict[str, List[str]],
+                  smtp_user: str, smtp_pass: str) -> Dict[str, List[str]]:
+    """Aynı bağlantıda güncellenen duyuruları bulur ve bildirir. Güncel içerik kaydını döndürür."""
+    result = {}
+    for item in [i for i in items if WATCH_TITLE.search(i["title"])][:WATCH_LIMIT]:
+        url, old = item["url"], known.get(item["url"])
+        try:
+            response = requests.get(url, headers=HEADERS, timeout=20)
+            response.raise_for_status()
+            new = extract_content(response.text)
+        except requests.RequestException as e:
+            logger.error(f"Duyuru içeriği indirilirken hata ({url}): {e}")
+            new = []
+        if not new:  # hata ya da boş sayfa "her şey silindi" sayılmaz
+            if old:
+                result[url] = old
+            continue
+
+        result[url] = new
+        if old is None or old == new:  # ilk kez görülen içerik sessizce kaydedilir
+            continue
+
+        logger.info(f"İçerik GÜNCELLENDİ: {item['title']}")
+        title = f"{item['title']} GÜNCELLENDİ"
+        changes = describe_changes(old, new)
+        if page["recipients"]:
+            body = build_announcement_email_html(page["name"], " • ".join([title] + changes), url)
+            send_email(smtp_user, smtp_pass, page["recipients"], f"✏️ {page['name']}: {title}", body)
+        if page.get("send_to_teams") and TEAMS_WEBHOOK_URL:
+            send_teams_message(TEAMS_WEBHOOK_URL, page["name"], "\n\n".join([title] + changes), url)
+    return result
 
 
 def send_email(smtp_user: str, smtp_pass: str, recipients: List[str], subject: str, html_body: str) -> bool:
@@ -504,6 +576,11 @@ def main():
             updated_seen_data[page_url] = all_page_urls
         else:
             logger.info(f"'{page_name}' için yeni duyuru yok.")
+
+        if page.get("watch_content"):
+            contents = dict(updated_seen_data.get(CONTENT_KEY, {}))
+            contents.update(check_content(page, current_items, contents, smtp_user, smtp_pass))
+            updated_seen_data[CONTENT_KEY] = contents
 
     if updated_seen_data != seen_data:
         save_seen_announcements(updated_seen_data)

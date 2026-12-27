@@ -42,6 +42,7 @@ PAGES = [
         "url": "https://www.gtu.edu.tr/kategori/9/0/display.aspx",
         "recipients": [e for e in [EMAIL_ZEYNEP] if e],
         "send_to_teams": True,
+        "skip_staff": True,  # personel ilanları öğrencilere gönderilmez
     },
     {
         "name": "GTÜ Siber Güvenlik MYO",
@@ -62,6 +63,16 @@ PAGES = [
 WATCH_TITLE = re.compile(r"sınav|program|derslik", re.IGNORECASE)
 WATCH_LIMIT = 4
 CONTENT_KEY = "_icerik"  # seen_announcements.json içinde: duyuru adresi -> son görülen satırlar
+
+# Yalnızca personeli ilgilendiren duyurular ("skip_staff" açık sayfalarda bildirilmez).
+# Kelimeler bilerek dar tutuldu: emin olunamayan duyuru gönderilir.
+STAFF_TITLE = re.compile(
+    r"öğretim (üyesi|elemanı|görevlisi) (alım|atama)|personel|memurlar|görevde yükselme|akademik teşvik"
+    r"|yükseltme ve atama|şartname|banka promosyon|maaş ve banka|hizmet içi eğitim"
+    r"|idare kurulu|idare faaliyet|performans programı"
+    r"|bilimsel araştırma proje|\bbap\b|araştırma üniversite(si|leri) destek"
+)
+STUDENT_WORD = re.compile(r"öğrenci")  # "kısmi zamanlı öğrenci personel" gibi başlıklar elenmez
 
 BASE_URL = "https://www.gtu.edu.tr"
 DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seen_announcements.json")
@@ -152,6 +163,13 @@ def fetch_announcements(page_url: str) -> List[Dict[str, str]]:
 
     logger.info(f"{page_url} adresinde {len(announcements)} adet duyuru bulundu.")
     return announcements
+
+
+def is_staff_only(title: str) -> bool:
+    """Başlık yalnızca personeli mi ilgilendiriyor? (alım ilanı, atama, akademik teşvik, BAP çağrısı ...)"""
+    # Sitedeki bazı başlıklarda "i" harfi noktası ayrı bir karakter olarak yazılmış ("Öğreti̇m")
+    text = " ".join(title.replace("İ", "i").replace("I", "ı").lower().replace("\u0307", "").split())
+    return bool(STAFF_TITLE.search(text)) and not STUDENT_WORD.search(text)
 
 
 def extract_content(page_html: str) -> List[str]:
@@ -559,6 +577,10 @@ def main():
             logger.info(f"'{page_name}' için {len(new_items)} YENİ duyuru bulundu!")
             # Eski tarihliden yeniye doğru gönder
             for item in reversed(new_items):
+                if page.get("skip_staff") and is_staff_only(item["title"]):
+                    logger.info(f"Personel duyurusu, bildirilmedi: {item['title']}")
+                    continue
+
                 subject = f"📢 {page_name}: {item['title']}"
                 html_body = build_announcement_email_html(page_name, item["title"], item["url"])
 

@@ -77,5 +77,37 @@ class ContentTest(unittest.TestCase):
         self.assertIn(URL, saved[tracker.CONTENT_KEY])
 
 
+class StaffFilterTest(unittest.TestCase):
+    def test_staff_titles_are_skipped(self):
+        for title in ("Öğretim Üyesi Alım İlanı (25.12.2026)", "Öğreti\u0307m Elemanı Alım İlanı Ön Değerlendi\u0307rme Sonuçları",
+                      "ÖĞRETİM ÜYESİ ALIM İLANI", "Öğretim Elemanı Atamalarına İlişkin İstenilen Belgeler",
+                      "Sözleşmeli Personel Alım İlanı", "2026 Yılı Bilimsel Araştırma Proje Çağrısı"):
+            self.assertTrue(tracker.is_staff_only(title), title)
+
+    def test_student_titles_are_sent(self):
+        for title in ("GTÜ Erasmus Yabancı Dil Sınavı", "2026 - 2027 Burs Duyurusu", "2026 Yılı İŞKUR Gençlik Programı Sonuçları",
+                      "12 Ocak 2026 Tarihli Sınavların Ertelenmesi Hakkında", "Öğretim Elemanı Değerlendirme Anketi",
+                      "Kısmi Zamanlı Öğrenci Personel Alımı", "TÜBİTAK 2209-A ve 2209-B Başvuru Sonuçları Açıklandı"):
+            self.assertFalse(tracker.is_staff_only(title), title)
+
+    def test_skipped_title_is_not_sent_but_remembered(self):
+        genel = next(p for p in tracker.PAGES if p.get("skip_staff"))
+        items = [{"title": "Öğretim Üyesi Alım İlanı", "url": URL + "a"}, {"title": "Burs Duyurusu", "url": URL + "b"}]
+        with tempfile.TemporaryDirectory() as d:
+            data = os.path.join(d, "seen.json")
+            with open(data, "w") as f:
+                json.dump({genel["url"]: []}, f)
+            with mock.patch.object(tracker, "DATA_FILE", data), mock.patch("sys.argv", ["tracker.py"]), \
+                 mock.patch.object(tracker, "PAGES", [genel]), mock.patch.object(tracker.time, "sleep"), \
+                 mock.patch.object(tracker, "TEAMS_WEBHOOK_URL", "x"), \
+                 mock.patch.object(tracker, "fetch_announcements", return_value=items), \
+                 mock.patch.object(tracker, "send_email"), \
+                 mock.patch.object(tracker, "send_teams_message") as teams:
+                tracker.main()
+            saved = json.load(open(data))
+        self.assertEqual([c.args[2] for c in teams.call_args_list], ["Burs Duyurusu"])
+        self.assertEqual(len(saved[genel["url"]]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
